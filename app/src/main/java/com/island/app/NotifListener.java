@@ -27,6 +27,6 @@ public class NotifListener extends NotificationListenerService {
             icon = getPackageManager().getApplicationIcon(sbn.getPackageName());
         } catch (Exception ignored) {
         }
-        IslandService.notify(icon, title, text);
+        Island.notifyPosted(icon, title, text);
     }
 }

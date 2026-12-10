@@ -13,13 +13,14 @@ import android.os.Bundle;
 import android.provider.Settings;
 import android.util.TypedValue;
 import android.widget.Button;
+import android.widget.CheckBox;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
 import android.widget.SeekBar;
 import android.widget.TextView;
 import android.widget.Toast;
 
-/** Setup screen: permissions, start/stop, and sliders to line the island up with your camera. */
+/** Setup screen: permissions, start/stop, effects and position sliders. */
 public class MainActivity extends Activity {
 
     private SharedPreferences prefs;
@@ -28,7 +29,7 @@ public class MainActivity extends Activity {
     @Override
     protected void onCreate(Bundle b) {
         super.onCreate(b);
-        prefs = getSharedPreferences(IslandService.PREFS, MODE_PRIVATE);
+        prefs = getSharedPreferences(Island.PREFS, MODE_PRIVATE);
 
         if (Build.VERSION.SDK_INT >= 33
                 && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS)
@@ -57,25 +58,40 @@ public class MainActivity extends Activity {
         col.addView(button("1. Allow \"Display over other apps\"", () ->
                 startActivity(new Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
                         Uri.parse("package:" + getPackageName())))));
-        col.addView(button("2. Allow notification access (optional)", () ->
+        col.addView(button("2. Turn on Accessibility (lock screen + bounce)", () -> {
+            Toast.makeText(this, "Tap \"Dynamic Island\" in the list and turn it on",
+                    Toast.LENGTH_LONG).show();
+            startActivity(new Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS));
+        }));
+        col.addView(button("3. Allow notification access (optional)", () ->
                 startActivity(new Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS))));
+        col.addView(button("Blocked? Open App info → ⋮ → Allow restricted settings", () ->
+                startActivity(new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                        Uri.parse("package:" + getPackageName())))));
+
         col.addView(button("Start island", this::startIsland));
         col.addView(button("Stop island", () -> {
             prefs.edit().putBoolean("on", false).apply();
+            IslandAccessibility.syncNow();
             stopService(new Intent(this, IslandService.class));
-            updateStatus();
+            status.postDelayed(this::updateStatus, 300);
         }));
+
+        col.addView(check("Bounce when switching apps / going home", "bounce"));
+        col.addView(check("Face ID animation when the screen turns on", "faceid"));
 
         col.addView(slider("Distance from top (dp)", "top", 0, 80, 11, 0));
         col.addView(slider("Move left / right (dp)", "x", 0, 200, 100, -100));
         col.addView(slider("Size (%)", "scale", 60, 150, 100, 0));
 
         TextView tips = new TextView(this);
-        tips.setText("\nTips\n• Tap the island to see the time and battery.\n"
+        tips.setText("\nTips\n"
+                + "• Tap the island to see the time and battery.\n"
                 + "• Long-press it to open this screen.\n"
-                + "• Plug in your charger to see the charging animation.\n"
-                + "• With notification access, new messages pop out of the island.\n"
-                + "• Use the sliders to place it over your front camera.\n"
+                + "• Lock screen padlock, Face ID animation and the app-switch bounce "
+                + "need step 2 (Accessibility).\n"
+                + "• If Android says \"Restricted setting\", use the \"Blocked?\" button, "
+                + "tap ⋮ at the top right, choose \"Allow restricted settings\", then try again.\n"
                 + "• If it disappears after a while, turn off battery optimisation for this app.");
         tips.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14);
         col.addView(tips);
@@ -86,33 +102,39 @@ public class MainActivity extends Activity {
     @Override
     protected void onResume() {
         super.onResume();
-        if (prefs.getBoolean("on", false) && Settings.canDrawOverlays(this)
-                && IslandService.instance == null) {
+        if (prefs.getBoolean("on", false) && IslandService.instance == null
+                && (Settings.canDrawOverlays(this) || IslandAccessibility.instance != null)) {
             startForegroundService(new Intent(this, IslandService.class));
         }
+        IslandAccessibility.syncNow();
         updateStatus();
     }
 
     private void startIsland() {
-        if (!Settings.canDrawOverlays(this)) {
-            Toast.makeText(this, "First allow \"Display over other apps\"", Toast.LENGTH_LONG).show();
+        if (!Settings.canDrawOverlays(this) && IslandAccessibility.instance == null) {
+            Toast.makeText(this, "First allow \"Display over other apps\" or turn on Accessibility",
+                    Toast.LENGTH_LONG).show();
             startActivity(new Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
                     Uri.parse("package:" + getPackageName())));
             return;
         }
         prefs.edit().putBoolean("on", true).apply();
+        IslandAccessibility.syncNow();
         startForegroundService(new Intent(this, IslandService.class));
         status.postDelayed(this::updateStatus, 300);
     }
 
     private void updateStatus() {
         boolean overlay = Settings.canDrawOverlays(this);
+        boolean access = IslandAccessibility.instance != null;
         String listeners = Settings.Secure.getString(getContentResolver(),
                 "enabled_notification_listeners");
         boolean notif = listeners != null && listeners.contains(getPackageName());
+        boolean on = prefs.getBoolean("on", false);
         status.setText("Overlay permission: " + (overlay ? "✅" : "❌")
+                + "\nAccessibility (lock screen + bounce): " + (access ? "✅" : "❌")
                 + "\nNotification access: " + (notif ? "✅" : "— (optional)")
-                + "\nIsland: " + (IslandService.instance != null ? "running" : "off"));
+                + "\nIsland: " + (on ? "on" : "off"));
     }
 
     private Button button(String text, Runnable action) {
@@ -125,6 +147,17 @@ public class MainActivity extends Activity {
         p.topMargin = dp(6);
         btn.setLayoutParams(p);
         return btn;
+    }
+
+    private CheckBox check(String text, String key) {
+        CheckBox cb = new CheckBox(this);
+        cb.setText(text);
+        cb.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15);
+        cb.setChecked(prefs.getBoolean(key, true));
+        cb.setOnCheckedChangeListener((v, checked) ->
+                prefs.edit().putBoolean(key, checked).apply());
+        cb.setPadding(dp(4), dp(12), 0, dp(4));
+        return cb;
     }
 
     private LinearLayout slider(String label, String key, int min, int max, int def, int shown) {
@@ -147,7 +180,7 @@ public class MainActivity extends Activity {
             public void onProgressChanged(SeekBar sb, int v, boolean fromUser) {
                 t.setText(label + ": " + (v + shown));
                 prefs.edit().putInt(key, v).apply();
-                IslandService.refresh();
+                Island.refresh();
             }
 
             @Override

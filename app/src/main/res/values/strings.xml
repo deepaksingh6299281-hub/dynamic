@@ -1,0 +1,4 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="acc_desc">Shows the Dynamic Island on the lock screen and makes it bounce when you switch apps or go home. It only checks which app is open. It does not read anything on your screen.</string>
+</resources>
