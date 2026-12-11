@@ -10,6 +10,12 @@ import android.service.notification.StatusBarNotification;
 public class NotifListener extends NotificationListenerService {
 
     @Override
+    public void onListenerConnected() {
+        super.onListenerConnected();
+        Island.listenerReady();
+    }
+
+    @Override
     public void onNotificationPosted(StatusBarNotification sbn) {
         if (sbn == null || sbn.isOngoing()) return;
         if (getPackageName().equals(sbn.getPackageName())) return;

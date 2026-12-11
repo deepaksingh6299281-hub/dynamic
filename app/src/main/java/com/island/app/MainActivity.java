@@ -31,11 +31,7 @@ public class MainActivity extends Activity {
         super.onCreate(b);
         prefs = getSharedPreferences(Island.PREFS, MODE_PRIVATE);
 
-        if (Build.VERSION.SDK_INT >= 33
-                && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS)
-                != PackageManager.PERMISSION_GRANTED) {
-            requestPermissions(new String[]{Manifest.permission.POST_NOTIFICATIONS}, 1);
-        }
+        askPermissions();
 
         ScrollView scroll = new ScrollView(this);
         LinearLayout col = new LinearLayout(this);
@@ -63,7 +59,7 @@ public class MainActivity extends Activity {
                     Toast.LENGTH_LONG).show();
             startActivity(new Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS));
         }));
-        col.addView(button("3. Allow notification access (optional)", () ->
+        col.addView(button("3. Allow notification access (notifications + music)", () ->
                 startActivity(new Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS))));
         col.addView(button("Blocked? Open App info → ⋮ → Allow restricted settings", () ->
                 startActivity(new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
@@ -88,6 +84,10 @@ public class MainActivity extends Activity {
         tips.setText("\nTips\n"
                 + "• Tap the island to see the time and battery.\n"
                 + "• Long-press it to open this screen.\n"
+                + "• Tap the island, then the torch button, to turn the flashlight on or off.\n"
+                + "• Music player needs step 3 (notification access).\n"
+                + "• Bluetooth pop-up needs the \"Nearby devices\" permission. If you said no, "
+                + "allow it in App info → Permissions.\n"
                 + "• Lock screen padlock, Face ID animation and the app-switch bounce "
                 + "need step 2 (Accessibility).\n"
                 + "• If Android says \"Restricted setting\", use the \"Blocked?\" button, "
@@ -97,6 +97,22 @@ public class MainActivity extends Activity {
         col.addView(tips);
 
         setContentView(scroll);
+    }
+
+    /** Notifications (for the running notice) and Bluetooth (device name pop-up). */
+    private void askPermissions() {
+        java.util.ArrayList<String> need = new java.util.ArrayList<>();
+        if (Build.VERSION.SDK_INT >= 33
+                && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS)
+                != PackageManager.PERMISSION_GRANTED) {
+            need.add(Manifest.permission.POST_NOTIFICATIONS);
+        }
+        if (Build.VERSION.SDK_INT >= 31
+                && checkSelfPermission(Manifest.permission.BLUETOOTH_CONNECT)
+                != PackageManager.PERMISSION_GRANTED) {
+            need.add(Manifest.permission.BLUETOOTH_CONNECT);
+        }
+        if (!need.isEmpty()) requestPermissions(need.toArray(new String[0]), 1);
     }
 
     @Override
@@ -133,7 +149,7 @@ public class MainActivity extends Activity {
         boolean on = prefs.getBoolean("on", false);
         status.setText("Overlay permission: " + (overlay ? "✅" : "❌")
                 + "\nAccessibility (lock screen + bounce): " + (access ? "✅" : "❌")
-                + "\nNotification access: " + (notif ? "✅" : "— (optional)")
+                + "\nNotification access (music): " + (notif ? "✅" : "❌")
                 + "\nIsland: " + (on ? "on" : "off"));
     }
 
